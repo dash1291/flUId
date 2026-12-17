@@ -23,6 +23,8 @@ export interface AgentRouteConfig {
   buildTools: (
     params: Record<string, unknown>,
     send: (event: object) => void,
+    /** Id of the tool call the request answers; undefined when the learner typed a message. */
+    answeredToolCallId?: string,
   ) => AgentTool<any>[]
   /**
    * Pi stream function matching `provider`. Pi ships one per provider, all
@@ -156,6 +158,11 @@ function withContent(messages: AgentMessage[]): AgentMessage[] {
   )
 }
 
+export function answeredToolCallIdOf(toolResult?: AgentMessage): string | undefined {
+  const m = toolResult as { role?: string; toolCallId?: string } | undefined
+  return m?.role === 'toolResult' ? m.toolCallId : undefined
+}
+
 async function runAgent(
   runParams: {
     messages: AgentMessage[]
@@ -200,7 +207,7 @@ async function runAgent(
 
   const context = toSendableMessages(withContent(base))
 
-  const tools = config.buildTools(params, send)
+  const tools = config.buildTools(params, send, answeredToolCallIdOf(toolResult))
   const systemPrompt = config.buildSystemPrompt(params)
 
   const agent = new Agent({
