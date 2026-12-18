@@ -23,6 +23,8 @@ export interface AgentRouteConfig {
   buildTools: (
     params: Record<string, unknown>,
     send: (event: object) => void,
+    /** Id of the tool call the request answers; undefined when the learner typed a message. */
+    answeredToolCallId?: string,
   ) => AgentTool<any>[]
   /**
    * Pi stream function matching `provider`. Pi ships one per provider, all
@@ -58,9 +60,10 @@ export interface AgentRouteConfig {
    * Summarizes older turns into a shorter form when the loaded history grows
    * large. Only applied on the server-authoritative path (loadHistory returned
    * an array). `summarize` receives the serialized older turns and the previous
-   * summary (or null) and returns the new summary text.
+   * summary (or null) and returns the new summary text. A function receives the
+   * request's params and request, for hooks that need the user.
    */
-  compaction?: CompactionConfig
+  compaction?: CompactionConfig | ((params: Record<string, unknown>, request: Request) => CompactionConfig)
 }
 
 export function createAgentRoute(config: AgentRouteConfig) {
@@ -156,6 +159,11 @@ function withContent(messages: AgentMessage[]): AgentMessage[] {
   )
 }
 
+export function answeredToolCallIdOf(toolResult?: AgentMessage): string | undefined {
+  const m = toolResult as { role?: string; toolCallId?: string } | undefined
+  return m?.role === 'toolResult' ? m.toolCallId : undefined
+}
+
 async function runAgent(
   runParams: {
     messages: AgentMessage[]
@@ -189,7 +197,9 @@ async function runAgent(
   // compaction is tried again on the next request.
   if (serverAuthoritative && config.compaction) {
     try {
-      base = await compactHistory(base, config.compaction, (model as any).contextWindow ?? 200000)
+      const compaction =
+        typeof config.compaction === 'function' ? config.compaction(params, request) : config.compaction
+      base = await compactHistory(base, compaction, (model as any).contextWindow ?? 200000)
     } catch (err) {
       console.warn('History compaction failed:', err instanceof Error ? err.message : err)
     }
@@ -200,7 +210,7 @@ async function runAgent(
 
   const context = toSendableMessages(withContent(base))
 
-  const tools = config.buildTools(params, send)
+  const tools = config.buildTools(params, send, answeredToolCallIdOf(toolResult))
   const systemPrompt = config.buildSystemPrompt(params)
 
   const agent = new Agent({

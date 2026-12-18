@@ -29,6 +29,8 @@ export interface ExerciseComponentProps<TInput = any, TResult = any> {
   input: TInput
   submitted: boolean
   result?: TResult
+  /** Id of the tool call this card renders. */
+  toolCallId?: string
   onSubmit: (result: TResult) => void
 }
 

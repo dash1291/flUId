@@ -86,4 +86,39 @@ describe('compactHistory', () => {
     expect(roles(result)).toEqual(['user', 'assistant', 'toolResult'])
     expect((result[0] as unknown as { content: { text: string }[] }).content[0].text).toBe(SUMMARY_PREFIX + 'the summary')
   })
+
+  const small = { contextWindow: 300, reserveTokens: 0, keepRecentTokens: 150 }
+
+  it('hands onCompact exactly the dropped messages, the summary and the previous summary', async () => {
+    const events: { dropped: AgentMessage[]; summary: string; previousSummary?: string }[] = []
+    const withSummary = [user(SUMMARY_PREFIX + 'earlier'), ...base.slice(1)]
+
+    await compactHistory(
+      withSummary,
+      { ...small, summarize: async () => 'new', onCompact: async e => void events.push(e) },
+      200_000,
+    )
+
+    const split = splitForCompaction(withSummary, 150)!
+    expect(events).toHaveLength(1)
+    expect(events[0].dropped).toEqual(split.older)
+    expect(events[0].summary).toBe('new')
+    expect(events[0].previousSummary).toBe('earlier')
+  })
+
+  it('throws and keeps the caller history when onCompact throws', async () => {
+    const onCompact = async () => {
+      throw new Error('save failed')
+    }
+
+    await expect(
+      compactHistory(base, { ...small, summarize: async () => 'new', onCompact }, 200_000),
+    ).rejects.toThrow('save failed')
+  })
+
+  it('compacts as before when there is no onCompact', async () => {
+    const result = await compactHistory(base, { ...small, summarize: async () => 'new' }, 200_000)
+
+    expect(roles(result)).toEqual(['user', 'assistant', 'toolResult'])
+  })
 })

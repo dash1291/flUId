@@ -21,6 +21,7 @@ export function ComponentHost({ item, registry, onSubmit }: Props) {
       input={item.input}
       submitted={item.submitted}
       result={item.result}
+      toolCallId={item.toolCallId}
       onSubmit={(result: unknown) => onSubmit(item.toolCallId, result)}
     />
   )

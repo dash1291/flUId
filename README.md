@@ -189,15 +189,24 @@ interface AgentConfig {
   onConversationSave?: (messages) => void
   onTurnComplete?: (newMessages) => void
   onSessionEnd?: () => void
+  serverHistory?: boolean              // Server holds the history; requests send only the new delta, local persistence is skipped
+  initialMessages?: unknown[]          // Conversation that rebuilds the display on mount when serverHistory is true
+  formatResult?: (tool, result) => string | undefined  // Text the model reads as a widget's tool result; undefined uses the built-in text
+  onToolCall?: (tool, input) => void   // Called when the agent shows a widget, including ones that need no answer
 }
 ```
+
+`ExerciseComponentProps` (what a registered component receives) includes `toolCallId?: string`, the id of the tool call the card renders. It is optional, so components must handle `undefined`.
 
 ### 2. Tool Definition (what the server provides)
 
 Tools are JSONSchema-described functions. The LLM decides when to call them.
 
-`buildTools(params, send)` hands each tool the SSE `send` function, so tools
-close over it (as in Step 2) rather than receiving it as an argument to `execute`:
+`buildTools(params, send, answeredToolCallId)` hands each tool the SSE `send`
+function, so tools close over it (as in Step 2) rather than receiving it as an
+argument to `execute`. `answeredToolCallId` is the id of the tool call the request
+answers (the card the learner just submitted), or `undefined` when the user typed a
+message; use it to tie a tool's result to that card. It exists only on the server. To change a card once the tutor has answered it, fluidapp uses a verdict tool: its `execute` sends a `tool_call` event whose `args` and result `details` carry that id (`cardToolCallId`) next to the verdict. A registered component for the verdict tool renders `null` and publishes the verdict, keyed by `cardToolCallId`, to a React context around `AgentView`; each card reads it with its own `toolCallId`. Only the tool's args (as the model wrote them) and its result `details` survive a reload, so the id must be in `details`. In fluidapp: `src/app/api/agent/message/route.ts` returns the verdict tool from `buildTools` with `answeredToolCallId`; `src/app/learn/[language]/LearnClient.tsx` registers the verdict component under the tool's name and wraps `AgentView` in the provider; each card calls `useCardVerdict(toolCallId)` (`src/lang-app/tools/components/practiceVerdicts.tsx`). The verdict tool is `src/lang-app/tools/learnVerdict.ts`. `src/lang-app/practice/verdict.ts` and `src/app/learn/[language]/practice/PracticeVerdict.tsx` serve both the practice verdict tool and the Learn one.
 
 ```ts
 import { Type } from '@earendil-works/pi-ai'
@@ -265,6 +274,49 @@ export const POST = createAgentRoute({
   ],
 })
 ```
+
+### Compaction
+
+Pass `compaction` to summarize older turns when the history loaded by
+`loadHistory` grows large. It runs only when `loadHistory` returns an array (the
+server holds the history); if it returns `null` or is not set, compaction is skipped.
+
+```ts
+export const POST = createAgentRoute({
+  // ...
+  loadHistory: async (params, request) => loadMessages(params),
+  saveHistory: async (messages, params, request) => saveMessages(params, messages),
+  compaction: {
+    summarize: async (conversationText, previousSummary) => '...summary text...',
+    contextWindow: 30_000,
+    keepRecentTokens: 10_000,
+    onCompact: async ({ dropped, summary, previousSummary }) => {
+      // save `dropped` before it leaves the history
+    },
+  },
+})
+```
+
+| Field | Meaning |
+|---|---|
+| `summarize(conversationText, previousSummary)` | Returns the new summary text for the older turns; `previousSummary` is the earlier summary or `null` |
+| `contextWindow` | Token budget the history is kept under. Default: the model's `contextWindow`, else 200000 |
+| `reserveTokens` | Headroom; compaction runs when the estimate exceeds `contextWindow - reserveTokens`. Default 16384 |
+| `keepRecentTokens` | Recent tokens kept verbatim; older ones are summarized. Default 20000 |
+| `onCompact({ dropped, summary, previousSummary })` | Optional. Awaited after `summarize`, before the history is replaced, with the messages about to be dropped |
+
+`dropped` never includes the previous summary message, and `previousSummary` in the `onCompact` event is `undefined` (not `null`) when there is none. If `onCompact` throws, nothing is compacted for that request and the full history
+is sent; compaction is tried again on the next request. If `onCompact` catches its own error and returns, compaction proceeds and the dropped messages are gone, so rethrow to keep them. A failure of any kind (`summarize`, the config function or `onCompact`) is only logged with `console.warn`. While it keeps failing the history keeps growing, and once it passes the model's context window the turn fails and the client shows an `error` item.
+
+`onCompact` can receive the same `dropped` messages again if `saveHistory` fails
+after it succeeded (the stored history is then still uncompacted), so the app's
+save should be idempotent. Messages have no id; key the save on a hash of the dropped messages' JSON (fluidapp uses sha-256 of `JSON.stringify(dropped)`).
+
+`compaction` may also be a function `(params, request) => CompactionConfig`, called
+synchronously on each request, for hooks that need the request. Do async lookups
+(such as the signed-in user) inside `onCompact`, closing over `request`. Token estimates are
+characters / 4 of the text `serializeForSummary(messages)` returns, which the
+package root exports so an app can run its own model calls over the same text.
 
 ### Choosing a provider
 
