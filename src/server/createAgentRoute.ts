@@ -60,9 +60,10 @@ export interface AgentRouteConfig {
    * Summarizes older turns into a shorter form when the loaded history grows
    * large. Only applied on the server-authoritative path (loadHistory returned
    * an array). `summarize` receives the serialized older turns and the previous
-   * summary (or null) and returns the new summary text.
+   * summary (or null) and returns the new summary text. A function receives the
+   * request's params and request, for hooks that need the user.
    */
-  compaction?: CompactionConfig
+  compaction?: CompactionConfig | ((params: Record<string, unknown>, request: Request) => CompactionConfig)
 }
 
 export function createAgentRoute(config: AgentRouteConfig) {
@@ -196,7 +197,9 @@ async function runAgent(
   // compaction is tried again on the next request.
   if (serverAuthoritative && config.compaction) {
     try {
-      base = await compactHistory(base, config.compaction, (model as any).contextWindow ?? 200000)
+      const compaction =
+        typeof config.compaction === 'function' ? config.compaction(params, request) : config.compaction
+      base = await compactHistory(base, compaction, (model as any).contextWindow ?? 200000)
     } catch (err) {
       console.warn('History compaction failed:', err instanceof Error ? err.message : err)
     }

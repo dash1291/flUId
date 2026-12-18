@@ -12,6 +12,12 @@ export interface CompactionConfig {
   reserveTokens?: number
   /** Recent tokens kept verbatim; older ones are summarized. Default 20000. */
   keepRecentTokens?: number
+  /** Called with the messages about to be dropped and the new summary. If it throws, compaction fails and the history is kept whole. */
+  onCompact?: (event: {
+    dropped: AgentMessage[]
+    summary: string
+    previousSummary?: string
+  }) => Promise<void>
 }
 
 // Returns the summary text of a summary message, or null if m is not one.
@@ -112,5 +118,10 @@ export async function compactHistory(
   if (!split) return base
 
   const summary = await compaction.summarize(serializeForSummary(split.older), split.previousSummary)
+  await compaction.onCompact?.({
+    dropped: split.older,
+    summary,
+    previousSummary: split.previousSummary ?? undefined,
+  })
   return [makeSummaryMessage(summary), ...split.recent]
 }

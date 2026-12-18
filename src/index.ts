@@ -2,6 +2,7 @@ export { useAgent } from './hooks/useAgent'
 export { lsGet, lsSet } from './memory/localStorage'
 export type { IMemoryStore } from './memory/types'
 export { createAgentRoute } from './server/createAgentRoute'
+export { serializeForSummary } from './server/compaction'
 export type {
   AgentConfig,
   ComponentRegistry,
