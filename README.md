@@ -318,6 +318,19 @@ synchronously on each request, for hooks that need the request. Do async lookups
 characters / 4 of the text `serializeForSummary(messages)` returns, which the
 package root exports so an app can run its own model calls over the same text.
 
+### The agent loop and the stop rule
+
+`createAgentRoute` builds its agent with `createAgent` (`src/server/createAgentRoute.ts`), a wrapper around pi-agent-core's `Agent`. The loop ends after a tool batch that holds an awaiting card: a tool result whose `details.__awaiting` is set. The card needs the learner's answer, so the model must not be called again before it arrives.
+
+Why the wrapper exists: `Agent` does not forward `shouldStopAfterTurn` to the loop, and the loop stops on its own only when every result in the batch has `terminate: true`. A batch of a recording tool (which does not terminate) and an awaiting card would otherwise cost a second model call. This is how an app can have the model grade an answer and show the next card in one response.
+
+What is saved: `turnMessages` drops only the awaiting result itself. Every other result of that turn is kept whatever the call order, so `[record, card]` and `[card, record]` both save the record tool's result. The real result of the card is appended on the next request.
+
+Pitfalls:
+
+- `createAgent` overrides pi-agent-core's private `createLoopConfig`, so fluid-ui pins `@earendil-works/pi-agent-core` exactly. On an upgrade, run `test/stopOnAwaitingCard.test.ts` first; it runs a real `Agent` with a scripted stream.
+- An app that depends on fluid-ui should resolve the same pi-agent-core version as the pin. Another range installs a second copy next to the one fluid-ui uses.
+
 ### Choosing a provider
 
 `provider` and `model` are passed straight to Pi's `getModel()`, and the API key
