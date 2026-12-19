@@ -328,8 +328,12 @@ What is saved: `turnMessages` drops only the awaiting result itself. Every other
 
 Pitfalls:
 
-- `createAgent` overrides pi-agent-core's private `createLoopConfig`, so fluid-ui pins `@earendil-works/pi-agent-core` exactly. On an upgrade, run `test/stopOnAwaitingCard.test.ts` first; it runs a real `Agent` with a scripted stream.
-- An app that depends on fluid-ui should resolve the same pi-agent-core version as the pin. Another range installs a second copy next to the one fluid-ui uses.
+- `createAgent` overrides pi-agent-core's private `createLoopConfig`, so fluid-ui pins `@earendil-works/pi-agent-core` exactly. To upgrade it:
+  1. Bump the exact pin and raise `@earendil-works/pi-ai` to the matching range in the same change. pi-agent-core depends on pi-ai at its own version, and a 0.x caret does not cross minors.
+  2. Run `test/stopOnAwaitingCard.test.ts` first; it runs a real `Agent` with a scripted stream built with pi-ai's `createAssistantMessageEventStream`.
+  3. Run the full suite: `test/compaction.test.ts`, `test/toolCallId.test.ts` and `src/server/compaction.ts` import pi-agent-core types.
+  4. Confirm `Agent` still has `createLoopConfig` and the loop still reads `shouldStopAfterTurn`.
+- An app that depends on fluid-ui must resolve the same pi-agent-core and pi-ai versions as fluid-ui. Check with `npm ls @earendil-works/pi-agent-core @earendil-works/pi-ai`: one deduped copy of each. Another version installs a second copy next to the one fluid-ui uses.
 
 ### Choosing a provider
 
