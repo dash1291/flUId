@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { createAssistantMessageEventStream, Type } from '@earendil-works/pi-ai'
 import type { AgentTool } from '@earendil-works/pi-agent-core'
-import { createAgent } from '../src/server/createAgentRoute'
+import { createAgent, turnMessages } from '../src/server/createAgentRoute'
 
 const usage = {
   input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0,
@@ -49,7 +49,7 @@ async function run(tools: AgentTool<any>[], responses: unknown[][]) {
   })
   await agent.prompt({ role: 'user', content: 'hi', timestamp: 0 } as never)
   const results = agent.state.messages.filter((m: any) => m.role === 'toolResult') as any[]
-  return { calls: calls(), results }
+  return { calls: calls(), results, messages: agent.state.messages }
 }
 
 describe('createAgent', () => {
@@ -72,5 +72,12 @@ describe('createAgent', () => {
     const { calls, results } = await run([record, card], [[call('b', 'card')], [{ type: 'text', text: 'unexpected' }]])
     expect(calls).toBe(1)
     expect(results).toHaveLength(1)
+  })
+
+  it('keeps the result of a tool that follows the awaiting card when saving the paused turn', async () => {
+    const { messages } = await run([record, card], [[call('b', 'card'), call('a', 'record')]])
+    const saved = turnMessages(messages as never) as any[]
+    const ids = saved.filter(m => m.role === 'toolResult').map(m => m.toolCallId)
+    expect(ids).toEqual(['a'])
   })
 })

@@ -13,6 +13,10 @@ function isAwaitingResult(m: unknown): boolean {
   return r.role === 'toolResult' && !!(r.details as Record<string, unknown> | undefined)?.__awaiting
 }
 
+export function turnMessages(newMsgs: AgentMessage[]): AgentMessage[] {
+  return newMsgs.filter(m => !isAwaitingResult(m))
+}
+
 // Agent does not forward shouldStopAfterTurn to the loop, and the loop only
 // stops on its own when every result in a batch terminates. A batch holding an
 // awaiting card next to a non-terminating tool would otherwise cost another model call.
@@ -273,12 +277,12 @@ async function runAgent(
 
   // A paused exercise leaves a synthetic awaiting tool result; persist and send
   // the turn up to that point so the real result can be appended next request.
-  const awaitingIdx = newMsgs.findIndex(isAwaitingResult)
-  const turnMsgs = awaitingIdx !== -1 ? newMsgs.slice(0, awaitingIdx) : newMsgs
+  const paused = newMsgs.some(isAwaitingResult)
+  const turnMsgs = turnMessages(newMsgs)
 
   if (serverAuthoritative && config.saveHistory) {
     await config.saveHistory([...context, ...turnMsgs], params, request)
   }
 
-  send({ type: awaitingIdx !== -1 ? 'paused' : 'done', messages: turnMsgs })
+  send({ type: paused ? 'paused' : 'done', messages: turnMsgs })
 }
