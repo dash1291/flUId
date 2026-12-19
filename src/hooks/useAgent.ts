@@ -18,7 +18,7 @@ interface PersistedState {
 }
 
 // Used only for restoring from localStorage — not called during active streaming
-function buildDisplayItems(messages: PiMessage[], startTrigger?: string): DisplayItem[] {
+export function buildDisplayItems(messages: PiMessage[], startTrigger?: string): DisplayItem[] {
   const toolResults = new Map<string, unknown>()
   for (const msg of messages) {
     if (msg.role === 'toolResult') {
@@ -45,6 +45,7 @@ function buildDisplayItems(messages: PiMessage[], startTrigger?: string): Displa
       }
     } else if (msg.role === 'assistant') {
       let textIdx = 0
+      const exercises: DisplayItem[] = []
       for (const block of msg.content) {
         if (block.type === 'text') {
           const text = (block as PiTextContent).text
@@ -59,7 +60,7 @@ function buildDisplayItems(messages: PiMessage[], startTrigger?: string): Displa
         } else if (block.type === 'toolCall') {
           const tc = block as PiToolCall
           const submitted = toolResults.has(tc.id)
-          items.push({
+          exercises.push({
             kind: 'exercise',
             id: `msg-${msgIdx}-tool-${tc.id}`,
             toolCallId: tc.id,
@@ -70,6 +71,7 @@ function buildDisplayItems(messages: PiMessage[], startTrigger?: string): Displa
           })
         }
       }
+      items.push(...exercises)
     }
     msgIdx++
   }
