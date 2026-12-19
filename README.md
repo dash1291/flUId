@@ -33,7 +33,7 @@ Here is the smallest possible app you can build with flUId — a chatbot that ca
 ### Step 1 — Install the framework and its peer dependencies
 
 ```bash
-npm install @fluid/ui react react-dom next react-markdown @earendil-works/pi-agent-core @earendil-works/pi-ai
+npm install @fluid/ui react react-dom next react-markdown @earendil-works/pi-agent-core@0.74.2 @earendil-works/pi-ai@^0.74.2
 ```
 
 flUId is published as `@fluid/ui`, with its public API on the package root and a few subpath exports (`@fluid/ui/server`, `@fluid/ui/widgets`). All the imports below come from there.
@@ -329,10 +329,11 @@ What is saved: `turnMessages` drops only the awaiting result itself. Every other
 Pitfalls:
 
 - `createAgent` overrides pi-agent-core's private `createLoopConfig`, so fluid-ui pins `@earendil-works/pi-agent-core` exactly. To upgrade it:
-  1. Bump the exact pin and raise `@earendil-works/pi-ai` to the matching range in the same change. pi-agent-core depends on pi-ai at its own version, and a 0.x caret does not cross minors.
+  1. Bump the exact pin and raise `@earendil-works/pi-ai` to the matching range in the same change. pi-agent-core depends on pi-ai with a caret range at its own version (`^0.74.2`), and a 0.x caret does not cross minors. Both ranges move together, floor included: fluid-ui's pi-ai range is `^0.74.2`, the same as pi-agent-core's.
   2. Run `test/stopOnAwaitingCard.test.ts` first; it runs a real `Agent` with a scripted stream built with pi-ai's `createAssistantMessageEventStream`.
   3. Run the full suite: `test/compaction.test.ts`, `test/toolCallId.test.ts` and `src/server/compaction.ts` import pi-agent-core types.
-  4. Confirm `Agent` still has `createLoopConfig` and the loop still reads `shouldStopAfterTurn`.
+  4. Confirm the private names still exist. `createLoopConfig` is private and reached through `as unknown as`, so `tsc` does not catch a rename: grep `node_modules/@earendil-works/pi-agent-core/dist/agent.js` for `createLoopConfig` and `dist/agent-loop.js` for `shouldStopAfterTurn`. `test/stopOnAwaitingCard.test.ts` is the only test that exercises them.
+  5. The files that use pi-agent-core are `src/server/compaction.ts`, `src/server/createAgentRoute.ts` and the three tests above. `createAgentRoute.ts` uses the `Agent` constructor options `initialState`, `getApiKey` and `streamFn`, the `subscribe` events `message_update` and `agent_end`, `prompt` and `continue`, the `AgentMessage` and `AgentTool` types, and from pi-ai `getModel`, `getEnvApiKey` and `streamSimpleAnthropic`.
 - An app that depends on fluid-ui must resolve the same pi-agent-core and pi-ai versions as fluid-ui. Check with `npm ls @earendil-works/pi-agent-core @earendil-works/pi-ai`: one deduped copy of each. Another version installs a second copy next to the one fluid-ui uses.
 
 ### Choosing a provider
@@ -465,7 +466,9 @@ Peer dependencies your app must install:
 - `react-markdown` ^10
 
 The Pi packages (`@earendil-works/pi-agent-core`, `@earendil-works/pi-ai`) ship as
-direct dependencies of flUId, so they install automatically. Because your own
+direct dependencies of flUId, so they install automatically. Install the versions
+flUId pins (`@earendil-works/pi-agent-core` exact, `@earendil-works/pi-ai` the same
+minor), so the app resolves one copy of each. Because your own
 server route and tool code import from `@earendil-works/pi-ai` directly (for
 `Type`, provider stream functions, etc.), installing it explicitly — as Step 1
 does — keeps that import resolvable regardless of your package manager's hoisting.
