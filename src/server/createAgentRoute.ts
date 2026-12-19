@@ -8,6 +8,29 @@ import type { CompactionConfig } from './compaction'
 
 const encoder = new TextEncoder()
 
+function isAwaitingResult(m: unknown): boolean {
+  const r = m as Record<string, unknown>
+  return r.role === 'toolResult' && !!(r.details as Record<string, unknown> | undefined)?.__awaiting
+}
+
+export function turnMessages(newMsgs: AgentMessage[]): AgentMessage[] {
+  return newMsgs.filter(m => !isAwaitingResult(m))
+}
+
+// Agent does not forward shouldStopAfterTurn to the loop, and the loop only
+// stops on its own when every result in a batch terminates. A batch holding an
+// awaiting card next to a non-terminating tool would otherwise cost another model call.
+export function createAgent(options: ConstructorParameters<typeof Agent>[0]): Agent {
+  const agent = new Agent(options)
+  const target = agent as unknown as { createLoopConfig: (o?: object) => Record<string, unknown> }
+  const createLoopConfig = target.createLoopConfig.bind(agent)
+  target.createLoopConfig = (o?: object) => ({
+    ...createLoopConfig(o),
+    shouldStopAfterTurn: ({ toolResults }: { toolResults: unknown[] }) => toolResults.some(isAwaitingResult),
+  })
+  return agent
+}
+
 function sseChunk(event: object): Uint8Array {
   return encoder.encode(`data: ${JSON.stringify(event)}\n\n`)
 }
@@ -213,7 +236,7 @@ async function runAgent(
   const tools = config.buildTools(params, send, answeredToolCallIdOf(toolResult))
   const systemPrompt = config.buildSystemPrompt(params)
 
-  const agent = new Agent({
+  const agent = createAgent({
     initialState: {
       model,
       systemPrompt,
@@ -254,15 +277,12 @@ async function runAgent(
 
   // A paused exercise leaves a synthetic awaiting tool result; persist and send
   // the turn up to that point so the real result can be appended next request.
-  const awaitingIdx = newMsgs.findIndex(
-    m => (m as unknown as Record<string, unknown>).role === 'toolResult'
-      && ((m as unknown as Record<string, unknown>).details as Record<string, unknown>)?.__awaiting,
-  )
-  const turnMsgs = awaitingIdx !== -1 ? newMsgs.slice(0, awaitingIdx) : newMsgs
+  const paused = newMsgs.some(isAwaitingResult)
+  const turnMsgs = turnMessages(newMsgs)
 
   if (serverAuthoritative && config.saveHistory) {
     await config.saveHistory([...context, ...turnMsgs], params, request)
   }
 
-  send({ type: awaitingIdx !== -1 ? 'paused' : 'done', messages: turnMsgs })
+  send({ type: paused ? 'paused' : 'done', messages: turnMsgs })
 }
