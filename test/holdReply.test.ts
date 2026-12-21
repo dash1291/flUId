@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { visibleDisplayItems } from '../src/hooks/useAgent'
+import { applyItemsUpdate, visibleDisplayItems } from '../src/hooks/useAgent'
 import type { DisplayItem } from '../src/types'
 
 const prev: DisplayItem = { kind: 'assistant_text', id: 'prev', text: 'earlier', isStreaming: false }
@@ -46,5 +46,19 @@ describe('visibleDisplayItems', () => {
     const { items, hold } = run([text, card], 1)
     expect(visibleDisplayItems(items, hold).map(i => i.id)).toEqual(['prev'])
     expect(visibleDisplayItems(items, null).map(i => i.id)).toEqual(['prev', 'text', 'card'])
+  })
+})
+
+describe('applyItemsUpdate', () => {
+  it('applies queued updaters in order so the hold start counts items not yet rendered', () => {
+    let latest: DisplayItem[] = [prev]
+    latest = applyItemsUpdate(latest, items => [...items, text])
+    latest = applyItemsUpdate(latest, items => [...items, card])
+    expect(latest.length).toBe(3)
+    expect(visibleDisplayItems([...latest, verdict], latest.length)).toEqual([prev, text, card])
+  })
+
+  it('replaces the items when given an array', () => {
+    expect(applyItemsUpdate([prev], [card])).toEqual([card])
   })
 })

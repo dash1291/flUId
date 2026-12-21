@@ -84,6 +84,13 @@ export function visibleDisplayItems(items: DisplayItem[], holdStart: number | nu
   return holdStart === null ? items : items.slice(0, holdStart)
 }
 
+type ItemsUpdate = DisplayItem[] | ((prev: DisplayItem[]) => DisplayItem[])
+
+// Every item update goes through this so the ref holds the latest items, not the last rendered ones.
+export function applyItemsUpdate(current: DisplayItem[], update: ItemsUpdate): DisplayItem[] {
+  return typeof update === 'function' ? update(current) : update
+}
+
 function makeSkipResult(item: Extract<DisplayItem, { kind: 'exercise' }>): PiToolResultMessage {
   return { role: 'toolResult', toolCallId: item.toolCallId, toolName: item.toolName, content: [{ type: 'text', text: 'Exercise skipped.' }], isError: false, timestamp: Date.now(), details: { skipped: true } }
 }
@@ -127,9 +134,12 @@ export function useAgent(config: AgentConfig) {
 
   const piMessagesRef = useRef<PiMessage[]>([])
 
-  const [displayItems, setDisplayItems] = useState<DisplayItem[]>([])
+  const [displayItems, setDisplayItemsState] = useState<DisplayItem[]>([])
   const displayItemsRef = useRef<DisplayItem[]>([])
-  displayItemsRef.current = displayItems
+  const setDisplayItems = useCallback((update: ItemsUpdate) => {
+    displayItemsRef.current = applyItemsUpdate(displayItemsRef.current, update)
+    setDisplayItemsState(displayItemsRef.current)
+  }, [])
 
   const [holdStart, setHoldStart] = useState<number | null>(null)
   const holdActiveRef = useRef(false)
