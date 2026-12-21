@@ -79,6 +79,11 @@ export function buildDisplayItems(messages: PiMessage[], startTrigger?: string):
   return items
 }
 
+// Items from `holdStart` on are hidden while a reply is held; arrival order is kept.
+export function visibleDisplayItems(items: DisplayItem[], holdStart: number | null): DisplayItem[] {
+  return holdStart === null ? items : items.slice(0, holdStart)
+}
+
 function makeSkipResult(item: Extract<DisplayItem, { kind: 'exercise' }>): PiToolResultMessage {
   return { role: 'toolResult', toolCallId: item.toolCallId, toolName: item.toolName, content: [{ type: 'text', text: 'Exercise skipped.' }], isError: false, timestamp: Date.now(), details: { skipped: true } }
 }
@@ -125,6 +130,18 @@ export function useAgent(config: AgentConfig) {
   const [displayItems, setDisplayItems] = useState<DisplayItem[]>([])
   const displayItemsRef = useRef<DisplayItem[]>([])
   displayItemsRef.current = displayItems
+
+  const [holdStart, setHoldStart] = useState<number | null>(null)
+  const holdActiveRef = useRef(false)
+
+  function releaseHold() {
+    holdActiveRef.current = false
+    setHoldStart(null)
+  }
+
+  function releaseIfMatches(item: DisplayItem) {
+    if (holdActiveRef.current && configRef.current.holdReplyUntil?.(item)) releaseHold()
+  }
 
   const [isStreaming, setIsStreaming] = useState(false)
   const isStreamingRef = useRef(false)
@@ -183,7 +200,7 @@ export function useAgent(config: AgentConfig) {
     }
   }
 
-  const sendMessage = useCallback(async (text: string, visible: boolean, toolResult?: PiToolResultMessage) => {
+  const sendMessage = useCallback(async (text: string, visible: boolean, toolResult?: PiToolResultMessage, holdReply?: boolean) => {
     if (isStreamingRef.current) return
     isStreamingRef.current = true
     setIsStreaming(true)
@@ -197,7 +214,11 @@ export function useAgent(config: AgentConfig) {
       ])
     }
 
-    const { endpoint, getRequestParams, serverHistory } = configRef.current
+    const { endpoint, getRequestParams, serverHistory, holdReplyUntil } = configRef.current
+    if (holdReply && holdReplyUntil) {
+      holdActiveRef.current = true
+      setHoldStart(displayItemsRef.current.length)
+    }
     const params = getRequestParams()
 
     try {
@@ -212,6 +233,7 @@ export function useAgent(config: AgentConfig) {
       })
 
       if (!response.ok || !response.body) {
+        releaseHold()
         setDisplayItems(prev => [
           ...prev,
           { kind: 'error', id: `error-${Date.now()}`, details: `Request failed (${response.status})` },
@@ -254,10 +276,9 @@ export function useAgent(config: AgentConfig) {
             } else {
               const newId = `stream-text-${Date.now()}`
               streamingTextIdRef.current = newId
-              setDisplayItems(prev => [
-                ...prev,
-                { kind: 'assistant_text', id: newId, text: delta, isStreaming: true },
-              ])
+              const textItem: DisplayItem = { kind: 'assistant_text', id: newId, text: delta, isStreaming: true }
+              setDisplayItems(prev => [...prev, textItem])
+              releaseIfMatches(textItem)
             }
           }
 
@@ -268,27 +289,28 @@ export function useAgent(config: AgentConfig) {
             } catch (err) {
               console.error('onToolCall error:', err)
             }
-            setDisplayItems(prev => [
-              ...prev,
-              {
-                kind: 'exercise',
-                id: `stream-tool-${event.toolCallId}`,
-                toolCallId: event.toolCallId as string,
-                toolName: event.toolName as string,
-                input: event.args as Record<string, unknown>,
-                submitted: false,
-              },
-            ])
+            const exerciseItem: DisplayItem = {
+              kind: 'exercise',
+              id: `stream-tool-${event.toolCallId}`,
+              toolCallId: event.toolCallId as string,
+              toolName: event.toolName as string,
+              input: event.args as Record<string, unknown>,
+              submitted: false,
+            }
+            setDisplayItems(prev => [...prev, exerciseItem])
+            releaseIfMatches(exerciseItem)
           }
 
           // Agent paused waiting for user input — tool result will come with the next request
           if (event.type === 'paused') {
+            releaseHold()
             finalizeTurn(event.messages as PiMessage[])
             followUp = pendingUserMessageRef.current
             pendingUserMessageRef.current = null
           }
 
           if (event.type === 'done') {
+            releaseHold()
             finalizeTurn(event.messages as PiMessage[], true)
             followUp = pendingUserMessageRef.current
             pendingUserMessageRef.current = null
@@ -296,6 +318,7 @@ export function useAgent(config: AgentConfig) {
 
           if (event.type === 'error') {
             console.error('Agent error:', event.message)
+            releaseHold()
             streamingTextIdRef.current = null
             setDisplayItems(prev => [
               ...prev,
@@ -306,11 +329,13 @@ export function useAgent(config: AgentConfig) {
       }
     } catch (err) {
       console.error('Stream read error:', err)
+      releaseHold()
       setDisplayItems(prev => [
         ...prev,
         { kind: 'error', id: `error-${Date.now()}`, details: String(err) },
       ])
     } finally {
+      releaseHold()
       isStreamingRef.current = false
       setIsStreaming(false)
       const pendingResult = pendingToolResultRef.current
@@ -413,9 +438,9 @@ export function useAgent(config: AgentConfig) {
     piMessagesRef.current = [...piMessagesRef.current, toolResultMessage]
     // Empty string is falsy — server calls agent.continue() instead of agent.prompt().
     // In server-history mode the result is sent as a delta; otherwise it rides in piMessages.
-    sendMessage('', false, configRef.current.serverHistory ? toolResultMessage : undefined)
+    sendMessage('', false, configRef.current.serverHistory ? toolResultMessage : undefined, true)
   }, [sendMessage])
   sendToolResultRef.current = sendToolResult
 
-  return { displayItems, isStreaming, sendUserMessage, submitExerciseResult }
+  return { displayItems: visibleDisplayItems(displayItems, holdStart), isStreaming, sendUserMessage, submitExerciseResult }
 }

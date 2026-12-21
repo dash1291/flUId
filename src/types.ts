@@ -72,6 +72,14 @@ export interface AgentConfig {
   formatResult?: (toolName: string, result: unknown) => string | undefined
   /** Called when the agent shows a widget, including ones that need no answer. */
   onToolCall?: (toolName: string, input: Record<string, unknown>) => void
+  /**
+   * When set, items added during a turn that sends an exercise result are
+   * hidden until an item for which this returns true arrives, or the turn
+   * ends; then all of them show, in arrival order. Turns started by a user
+   * message or `startTrigger` are never held. `onToolCall` still fires when
+   * the event arrives.
+   */
+  holdReplyUntil?: (item: DisplayItem) => boolean
   onTurnComplete?: (newMessages: unknown[]) => void
   onConversationSave?: (fullMessages: unknown[]) => void
   onSessionEnd?: () => void

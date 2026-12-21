@@ -193,6 +193,7 @@ interface AgentConfig {
   initialMessages?: unknown[]          // Conversation that rebuilds the display on mount when serverHistory is true
   formatResult?: (tool, result) => string | undefined  // Text the model reads as a widget's tool result; undefined uses the built-in text
   onToolCall?: (tool, input) => void   // Called when the agent shows a widget, including ones that need no answer
+  holdReplyUntil?: (item) => boolean   // Opt in: hide a turn's items after an exercise result until this returns true for an item, or the turn ends
 }
 ```
 
