@@ -232,9 +232,10 @@ export function useAgent(config: AgentConfig) {
     const params = getRequestParams()
 
     try {
+      const extraHeaders = await configRef.current.getRequestHeaders?.()
       const response = await fetch(endpoint, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...extraHeaders },
         body: JSON.stringify({
           ...(serverHistory ? { toolResult } : { messages: piMessagesRef.current }),
           newMessage: text || undefined,
