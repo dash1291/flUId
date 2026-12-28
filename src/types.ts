@@ -48,6 +48,11 @@ export interface AgentConfig {
   endpoint: string
   getRequestParams: () => Record<string, unknown>
   startTrigger?: string
+  /**
+   * Extra headers for each request, read at send time so a refreshed token is
+   * picked up. Merged over the default Content-Type header.
+   */
+  getRequestHeaders?: () => Record<string, string> | Promise<Record<string, string>>
   persistKey?: string
   /**
    * When true, the server holds the conversation history: requests send only

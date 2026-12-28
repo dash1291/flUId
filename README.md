@@ -173,7 +173,7 @@ src/
     └── VocabularyList.tsx
 ```
 
-The public API is exported from the package root (`@fluid/ui`), with subpaths for `@fluid/ui/server`, `@fluid/ui/hooks`, `@fluid/ui/ui`, `@fluid/ui/types`, and `@fluid/ui/widgets`.
+The public API is exported from the package root (`@fluid/ui`), with subpaths for `@fluid/ui/server`, `@fluid/ui/hooks`, `@fluid/ui/types`, and `@fluid/ui/widgets`.
 
 ## Core Concepts
 
@@ -185,6 +185,7 @@ interface AgentConfig {
   persistKey?: string                  // localStorage key for conversation
   startTrigger?: string                // Optional auto-sent message on mount
   getRequestParams: () => object       // Extra JSON sent with each message
+  getRequestHeaders?: () => Record<string, string> | Promise<Record<string, string>>  // Extra headers, read on every send (so a refreshed token is picked up) and merged over Content-Type; a getter that throws or rejects ends the turn with an error item
   onExerciseResult?: (tool, input, result) => void
   onConversationSave?: (messages) => void
   onTurnComplete?: (newMessages) => void
@@ -461,10 +462,14 @@ illustrative shapes:
 
 Peer dependencies your app must install:
 
-- `react` ^19
-- `react-dom` ^19
-- `next` ^16
-- `react-markdown` ^10
+- `react` ^19 (always required)
+- `react-dom` ^19 (UI components only)
+- `next` ^16 (UI components only)
+- `react-markdown` ^10 (UI components only)
+- `remark-gfm` ^4 (UI components only)
+
+The last four are marked optional in `peerDependenciesMeta`. An app that uses only
+`useAgent` (for example a React Native app) needs just `react`.
 
 The Pi packages (`@earendil-works/pi-agent-core`, `@earendil-works/pi-ai`) ship as
 direct dependencies of flUId, so they install automatically. Install the versions

@@ -26,10 +26,6 @@
       "import": "./src/types.ts",
       "types": "./src/types.ts"
     },
-    "./ui": {
-      "import": "./src/ui/index.ts",
-      "types": "./src/ui/index.ts"
-    },
     "./widgets": {
       "import": "./src/widgets/index.ts",
       "types": "./src/widgets/index.ts"
@@ -42,13 +38,29 @@
     "react-markdown": "^10",
     "remark-gfm": "^4"
   },
+  "peerDependenciesMeta": {
+    "next": {
+      "optional": true
+    },
+    "react-dom": {
+      "optional": true
+    },
+    "react-markdown": {
+      "optional": true
+    },
+    "remark-gfm": {
+      "optional": true
+    }
+  },
   "dependencies": {
     "@earendil-works/pi-agent-core": "0.74.2",
     "@earendil-works/pi-ai": "^0.74.2"
   },
   "devDependencies": {
+    "@testing-library/react": "^16.3.3",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "jsdom": "^29.1.1",
     "typescript": "^5",
     "vitest": "^5.1.1"
   },
